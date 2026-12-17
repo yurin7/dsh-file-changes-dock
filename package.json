@@ -1,0 +1,52 @@
+{
+  "name": "@local/dsh-file-changes-dock",
+  "version": "1.5.0",
+  "private": true,
+  "description": "A resident changed-files strip in the composer dock: every file the agent modified this session, with per-turn git line counts, current-disk diffs and guarded undo, in the host's own task/queue panel style.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yurin7/dsh-file-changes-dock.git"
+  },
+  "homepage": "https://github.com/yurin7/dsh-file-changes-dock#readme",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "undo.js",
+    "client.js",
+    "live.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "changed-files",
+    "diff",
+    "undo"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  }
+}

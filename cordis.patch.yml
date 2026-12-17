@@ -1,0 +1,6 @@
+# Bundle patch layer: the row loads the package's main entry as the Host half
+# (the `fileChanges` session projection); the `dsh.client` declaration makes the
+# web app load ./client.js as the browser half, which renders the composer dock.
+- insert:
+    - id: file-changes-dock
+      name: '@local/dsh-file-changes-dock'

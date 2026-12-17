@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Changed files dock",
+    "description": "A resident changed-files strip above the composer: collapsed to one line by default; expand it to see per-file line counts, open a file, diff it against the turn's original, mark rows saved one by one or all at once (a saved row leaves the list), and reject a file's change to restore it. Same panel style as the host."
+  }
+}

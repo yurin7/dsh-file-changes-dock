@@ -49,7 +49,8 @@ dsh plugin --profile web add github:yurin7/dsh-file-changes-dock
 
 ## 数据从哪来
 
-- **宿主半**（`index.js`）注册一个 `fileChanges` 会话投影，只折叠已提交的会话日志：每条 `workspace/changes` 宣告（轮次 + 事件序号），以及成功 `write` / `edit` / `apply_patch` / 有修改作用的 `str_replace_editor` 调用报告过的路径。折叠是纯同步函数，不碰文件系统，遇到无关事件返回同一引用。
+- **宿主半**（`index.js`）注册一个 `fileChanges` 会话投影，只折叠已提交的会话日志：每条 `workspace/changes` 宣告（轮次 + 事件序号），以及成功 `write` / `edit` / `apply_patch` / 有修改作用的 `str_replace_editor` 调用报告过的路径。直接调用（`tool/call`、`tool/result`）以及 `run_code` 内通过 PTC 分派器调用的文件工具（`tool/ptc-dispatch-start`、`tool/ptc-dispatch`）都会记入。折叠是纯同步函数，不碰文件系统，遇到无关事件返回同一引用。
+- **列表随会话日志恢复**：`fileChanges` 由宿主投影检查点缓存，重新打开会话时按状态版本读取或从会话日志重折。v2 检查点没有纳入 PTC 内层文件工具事件；本版把投影状态版本升到 3，用带 PTC 事件的历史日志重建列表。
 - **浏览器半**（`client.js`）在 `conversation.input.dock` 注册一个 `order: 5` 的条目 —— 位于任务清单（0）与目标条（10）之间 —— 通过宿主已有的鉴权路由 `/api/changes.summary` 读行数、`/api/changes.diff` 读差异，两者都在连接更换前缓存。
 
 ## 限制
@@ -59,6 +60,6 @@ dsh plugin --profile web add github:yurin7/dsh-file-changes-dock
 - **删除线有两个来源**：① `apply_patch` 的补丁文本（`*** Delete File:`，以及 `*** Move to:` 的源路径）—— 精确、即时；② 对每个路径向宿主 `workspaceFiles.stat` 问一次「现在还在吗」，覆盖 shell `rm` 这类没有工具痕迹的删除。② 是**快照而不是监听**：只在投影变化时重问，所以「同一轮里删掉又重建」可能短暂显示为已删除。探针取不到 `remote.workspaceFiles` 时会跳过（只打一条 console 警告），此时只剩来源 ①。
 - 差异面板只画前 400 行，超出会标注「差异过长已截断」；「已保存」状态不跨页面刷新保存。
 - **撤回的备份只在本进程内有效**：宿主重启后旧备份消失，此时 ✕ 会提示没有备份而不是猜测内容。超过 4 MiB 的文件也不备份。备份只记录本插件启用之后发生的写盘，启用之前已经改过的文件无法撤回。
-- 宿主只在会话存活期间保留每轮的摘要；Host 重启后重新打开的会话只剩兜底行。
+- 宿主只在会话存活期间保留每轮的摘要；Host 重启后用会话日志里的兜底行（文件路径和编辑次数）恢复列表，但旧轮次的完整增删统计不再可用。撤回备份仍然只在内存，重启后可看到改过的文件，但不能对它执行「撤回」。
 - 会话没有改动（或全部标记已保存）时不渲染任何东西。
 - 安装本插件时已经打开的会话，客户端不会再补发新的投影键。刷新一次页面（或新开会话）后宿主才会下发包含 `fileChanges` 的基线。

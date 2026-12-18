@@ -363,6 +363,58 @@ const bad = await route.fetch(new Request('http://x/api/file-changes.revert', {
 }))
 assert.equal(bad.status, 400, 'missing coordinates are rejected')
 
+// ── PTC nested tool dispatches ─────────────────────────────────────────────
+// A run_code call dispatches file tools through its own PTC event pair. The
+// start carries arguments as an object; the result carries metadata directly
+// on data, with its isError flag at top level. Both must be folded as changes.
+let ptc = definition.init({ id: 'ptc' }, 0)
+ptc = applyEvent(ptc, {
+  type: 'tool/ptc-dispatch-start', seq: 50,
+  data: { subCallId: 'root:ptc:1', rootCallId: 'root', name: 'write',
+    arguments: { file_path: '/w/nested.txt', content: 'first' } },
+})
+assert.deepEqual(viewOf(ptc).files, [], 'a nested dispatch start alone adds no row')
+ptc = applyEvent(ptc, {
+  type: 'tool/ptc-dispatch', seq: 51,
+  data: { subCallId: 'root:ptc:1', rootCallId: 'root', name: 'write',
+    arguments: { file_path: '/w/nested.txt', content: 'first' }, isError: false,
+    meta: { path: '/w/nested.txt', diffs: [{ path: '/w/nested.txt', oldText: null, newText: 'first' }] } },
+})
+assert.deepEqual(viewOf(ptc).files, [{ path: '/w/nested.txt', edits: 1, turn: 0 }],
+  'a successful nested write lists its file')
+// A failed nested dispatch does not record a row.
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch-start', seq: 52,
+  data: { subCallId: 'root:ptc:2', name: 'edit', arguments: { file_path: '/w/nested-fail.txt' } } })
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch', seq: 53,
+  data: { subCallId: 'root:ptc:2', name: 'edit', isError: true,
+    meta: { path: '/w/nested-fail.txt' } } })
+assert.deepEqual(viewOf(ptc).files.map(file => file.path), ['/w/nested.txt'])
+// A second nested edit to the same path bumps the count.
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch-start', seq: 54,
+  data: { subCallId: 'root:ptc:3', name: 'edit', arguments: { file_path: '/w/nested.txt' } } })
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch', seq: 55,
+  data: { subCallId: 'root:ptc:3', name: 'edit', isError: false, meta: { path: '/w/nested.txt' } } })
+assert.deepEqual(viewOf(ptc).files, [{ path: '/w/nested.txt', edits: 2, turn: 0 }])
+// Nested apply_patch reports one diff per file and its delete/move markers apply.
+const ptcPatch = ['*** Begin Patch', '*** Update File: moved-old.txt', '*** Move to: moved-new.txt', '@@', '-a', '+b',
+  '*** Delete File: gone.txt', '*** End Patch'].join('\n')
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch-start', seq: 56,
+  data: { subCallId: 'root:ptc:4', name: 'apply_patch', arguments: { input: ptcPatch } } })
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch', seq: 57,
+  data: { subCallId: 'root:ptc:4', name: 'apply_patch', isError: false,
+    meta: { diffs: [{ path: '/w/moved-new.txt', oldText: 'a', newText: 'b' }, { path: '/w/gone.txt', oldText: 'x', newText: '' }] } } })
+assert.equal(viewOf(ptc).files.find(file => file.path === '/w/gone.txt')?.deleted, true)
+assert.equal(viewOf(ptc).files.find(file => file.path === '/w/moved-new.txt')?.deleted, undefined)
+assert.equal(viewOf(ptc).files.some(file => file.path.split('/').includes('moved-old.txt')), false)
+// Non-mutation nested tools are ignored.
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch-start', seq: 58,
+  data: { subCallId: 'root:ptc:5', name: 'read', arguments: { file_path: '/w/read.txt' } } })
+const beforePtcRead = ptc
+ptc = applyEvent(ptc, { type: 'tool/ptc-dispatch', seq: 59,
+  data: { subCallId: 'root:ptc:5', name: 'read', isError: false, meta: { path: '/w/read.txt' } } })
+assert.equal(ptc, beforePtcRead, 'nested read is not a change')
+assert.equal(definition.stateVersion, 3, 'v2 empty checkpoints must refold with nested dispatch support')
+
 // ── checkpoint compatibility ───────────────────────────────────────────────
 const roundTrip = parse(JSON.parse(JSON.stringify(state)))
 assert.deepEqual(viewOf(roundTrip), viewOf(state), 'the state survives a checkpoint round trip')

@@ -80,8 +80,9 @@ function view(state) {
 
 const viewSchema = { parse: value => value }
 
-/** Parse a tool-call argument string without trusting it. */
+/** Parse tool-call arguments: top-level calls use a JSON string, PTC dispatch events pass an object. */
 function argsOf(raw) {
+  if (isRecord(raw)) return raw
   try {
     const parsed = JSON.parse(raw)
     return isRecord(parsed) ? parsed : undefined
@@ -154,7 +155,9 @@ function matchesRemoval(absolute, removal) {
  * the argument path is kept as their fallback. A non-mutating editor command
  * (`view`) and any other tool return `undefined`, which is what keeps reads and
  * shell results out of the list.
- * @param data - `tool/call` event data.
+ * Accepts both a top-level tool/call and a nested tool/ptc-dispatch-start event;
+ * the PTC shape already carries its arguments as an object.
+ * @param data - event data with a mutating tool name and arguments.
  * @returns the remembered call, or undefined for a non-mutating call.
  */
 function mutationCall(data) {
@@ -253,6 +256,31 @@ function fold(state, event) {
     turns.push({ turn, seq: event.seq })
     turns.sort((left, right) => left.turn - right.turn)
     return { ...state, turns }
+  }
+  // A PTC tool call executed inside run_code is recorded as its own
+  // dispatch pair, not as a top-level tool/call + tool/result. Both shapes
+  // carry the same argument and result metadata, so fold them alike.
+  if (event.type === 'tool/ptc-dispatch' || event.type === 'tool/ptc-dispatch-start') {
+    const data = event.data ?? {}
+    const id = typeof data.subCallId === 'string' ? data.subCallId : undefined
+    if (id === undefined) return state
+    if (event.type === 'tool/ptc-dispatch-start') {
+      const call = mutationCall(data)
+      if (call === undefined) return state
+      return rememberCall(state, id, call)
+    }
+    if (data.isError === true) return state
+    const call = state.calls[id]
+    if (call === undefined) return state
+    const paths = resultPaths(data.meta, call)
+    if (paths.length === 0) return state
+    const turn = Number.isSafeInteger(data.turn) ? data.turn : call.turn ?? 0
+    let next = { ...state, calls: omit(state.calls, id) }
+    for (const path of paths) {
+      const removed = Array.isArray(call.removals) && call.removals.some(removal => matchesRemoval(path, removal))
+      next = touch(next, path, turn, removed)
+    }
+    return next
   }
   if (event.type === 'tool/call') {
     const call = mutationCall(event.data)
@@ -638,6 +666,7 @@ export async function apply(ctx) {
     // same path clears it. A row folded before that rule cannot tell "removed"
     // from "edited", so it is discarded and the log refolds instead of serving a
     // stale non-deleted file.
-    stateVersion: 2,
+    // 3: fold file-mutating PTC dispatch pairs too; v2 checkpoints undercounted nested writes.
+    stateVersion: 3,
   })
 }
